@@ -1,0 +1,36 @@
+name: Despertador Supabase
+
+on:
+  schedule:
+    - cron: '17 12 */3 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  acordar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Acorda o banco de dados
+        run: |
+          curl -fsS -o /dev/null -w "Supabase respondeu: %{http_code}\n" \
+            "https://bsbpfsjiiytdtxhtigsd.supabase.co/rest/v1/households?select=id&limit=1" \
+            -H "apikey: sb_publishable_VgiPQ5ChTVCchSZjvrdIfQ_zMU013oc"
+
+      - uses: actions/checkout@v4
+
+      - name: Mantem o repositorio ativo
+        run: |
+          ultimo=$(git log -1 --format=%ct)
+          agora=$(date +%s)
+          if [ $((agora - ultimo)) -gt 2592000 ]; then
+            date -u > .despertador
+            git config user.name "despertador"
+            git config user.email "despertador@users.noreply.github.com"
+            git add .despertador
+            git commit -m "Despertador: mantem o repositorio ativo"
+            git push
+          else
+            echo "Repositorio com atividade recente."
+          fi
