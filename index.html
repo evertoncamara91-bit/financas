@@ -347,24 +347,27 @@ function houseScreen(msg){
   '<button class="link" data-act="logout">Sair desta conta</button></div>';
 }
 function loadingScreen(t){document.getElementById('nav').style.display='none';document.getElementById('view').innerHTML='<div class="auth"><div class="logo spin">💰</div><p class="lead">'+(t||'Carregando…')+'</p></div>'}
+function tmo(p,ms){return Promise.race([p,new Promise(function(_,ko){setTimeout(function(){ko(new Error('timeout'))},ms)})])}
+function offScreen(){document.getElementById('nav').style.display='none';document.getElementById('view').innerHTML='<div class="auth fade"><div class="logo">📡</div><h1>Sem conexão com o servidor</h1><p class="lead">O app não conseguiu falar com o banco de dados. Confira a internet. Se a internet estiver ok, o projeto no Supabase pode estar pausado: entre em supabase.com/dashboard, abra o projeto “financas” e toque em Restore project.</p><button class="save" data-act="retry">Tentar de novo</button></div>'}
+function bootCache(){try{var c=JSON.parse(localStorage.getItem(CACHE_KEY)||'null'),t=JSON.parse(localStorage.getItem('sb-bsbpfsjiiytdtxhtigsd-auth-token')||'null'),u=t&&(t.user||(t.currentSession&&t.currentSession.user));if(c&&c.hh&&c.db&&u){ME=u;HH=c.hh;if(loadCache()){READY=true;showApp();return true}}}catch(e){}return false}
 function boot(){
-  loadingScreen();
-  sb.auth.getSession().then(function(r){var s=r.data&&r.data.session;if(!s){authScreen('in');return}ME=s.user;afterLogin()});
+  var cached=bootCache();if(!cached)loadingScreen();
+  tmo(sb.auth.getSession(),10000).then(function(r){var s=r.data&&r.data.session;if(!s){if(cached){READY=false;HH=null}authScreen('in');return}ME=s.user;afterLogin(cached)}).catch(function(){if(cached)toast('Sem conexão com o servidor: mostrando o que está salvo no aparelho');else offScreen()});
 }
-function afterLogin(){
-  loadingScreen('Abrindo sua casa…');
-  sb.from('members').select('household_id,name,user_id').eq('user_id',ME.id).then(function(r){
-    if(r.error){authScreen('in','Não foi possível conectar: '+esc(r.error.message));return}
+function afterLogin(cached){
+  if(!cached)loadingScreen('Abrindo sua casa…');
+  tmo(sb.from('members').select('household_id,name,user_id').eq('user_id',ME.id),12000).catch(function(){return{error:{message:'timeout'}}}).then(function(r){
+    if(r.error){if(READY){toast('Sem conexão com o servidor: mostrando o que está salvo no aparelho');return}if(/timeout|fetch|network/i.test(r.error.message))offScreen();else authScreen('in','Não foi possível conectar: '+esc(r.error.message));return}
     if(!r.data.length){houseScreen();return}
     return openHouse(r.data[0].household_id);
   });
 }
 function openHouse(hid){
-  return sb.from('households').select('*').eq('id',hid).single().then(function(r){
+  return tmo(sb.from('households').select('*').eq('id',hid).single(),12000).then(function(r){
     if(r.error)throw r.error;HH=r.data;
     if(loadCache()){READY=true;showApp()}
     return sb.from('members').select('user_id,name').eq('household_id',hid).then(function(m){MEMBERS=m.data||[]}).then(loadAll).then(function(){showApp();subscribe()});
-  }).catch(function(e){if(READY){toast('Sem conexão: mostrando o que está salvo no aparelho')}else authScreen('in','Erro ao abrir: '+esc(e.message||e))});
+  }).catch(function(e){if(READY){toast('Sem conexão: mostrando o que está salvo no aparelho')}else if(/timeout|fetch|network/i.test(String(e&&e.message||e)))offScreen();else authScreen('in','Erro ao abrir: '+esc(e.message||e))});
 }
 function showApp(){document.getElementById('nav').style.display='';render();fetchRates(false)}
 function authErr(e){var m=(e&&e.message)||'';if(/invalid login/i.test(m))return 'E-mail ou senha incorretos.';if(/not confirmed/i.test(m))return 'Confirme seu e-mail pelo link que enviamos e depois entre.';if(/database error saving new user|signups_closed/i.test(m))return 'Cadastros fechados: este app só aceita as contas da casa.';if(/already registered/i.test(m))return 'Este e-mail já tem conta. Toque em Entrar.';if(/password/i.test(m))return 'A senha precisa ter pelo menos 6 caracteres.';return esc(m||'Algo deu errado. Tente de novo.')}
@@ -461,7 +464,7 @@ function vMais(){
   var mi=miSummary(),code=HH?HH.invite_code:'';
   var ib=intlSummary(''),t=[['🌎','Contas internacionais',vals(DB.ac).length?'≈ '+money(ib.brl)+' · '+vals(DB.ac).length+' conta'+(vals(DB.ac).length>1?'s':''):'Dólar, euro e outras moedas','#ECFDF5','intl'],['✈️','Milhas',mi.total?int(mi.total)+' pontos':'Saldo e transferências','#E0F2FE','milhas'],['🧾','Contas fixas','Salários, contas, parcelas','#E6F6F3','planos'],['💳','Cartões','Fechamento, vencimento, pontos','#FEF3C7','cartoes'],['👥','Pessoas da casa',MEMBERS.length+' pessoa'+(MEMBERS.length!==1?'s':'')+' · convite','#FCE7F3','pessoas'],['📥','Importar dados','Backup do app antigo','#EEF2FF','importar'],['🚪','Sair','Desconectar este aparelho','#F1F5F9','logout']];
   return '<div class="hd"><div class="hi"><b>Mais</b></div></div><div class="tiles">'+t.map(function(x){return '<button class="tile" data-act="'+x[4]+'"><div class="ic" style="background:'+x[3]+'">'+x[0]+'</div><div><b>'+x[1]+'</b><small>'+esc(x[2])+'</small></div></button>'}).join('')+'</div>'+
-  '<div style="text-align:center;margin-top:16px"><button class="tchip" data-act="cons">🧪 consultor · teste</button></div><p class="hint" style="text-align:center;margin-top:10px">Versão 22/11b · Em breve: caixinhas, investimentos, limites, imposto de renda e leitura de fatura em PDF.</p>';
+  '<div style="text-align:center;margin-top:16px"><button class="tchip" data-act="cons">🧪 consultor · teste</button></div><p class="hint" style="text-align:center;margin-top:10px">Versão 27/12 · Em breve: caixinhas, investimentos, limites, imposto de renda e leitura de fatura em PDF.</p>';
 }
 function render(){
   if(!READY||!HH)return;
@@ -477,7 +480,7 @@ function freq(){var m={},lim=addM(TODAY.slice(0,7),-3);TXS().forEach(function(t)
 var FQ=[];
 function guessCat(desc){var n=norm(desc);if(!n)return null;var best=null,c=0;TXS().forEach(function(t){if(t.t==='D'&&norm(t.desc).indexOf(n)===0){best=t.cat;c++}});return c?best:null}
 function typedVal(){return F.v?r2(parseFloat(F.v.replace(/\./g,'').replace(',','.')))||0:0}
-function parcTxt(){var v=typedVal();return F.n>1?F.n+'x de '+money(r2(v/F.n))+(v?' (total '+money(v)+')':''):'à vista'}
+function parcTxt(){var v=typedVal();return F.n>1?F.n+'x de '+money(v)+(v?' = total '+money(r2(v*F.n)):''):'à vista'}
 function fmtTyped(v){if(!v)return '0,00';var p=v.split(','),i=(+p[0]||0).toLocaleString('pt-BR');return i+(p.length>1?','+p[1]:'')}
 function addForm(){
   var f=F,cats=f.t==='D'?CFG().cats:RCATS,cc=f.t==='D'&&isCard(f.src);
@@ -506,11 +509,11 @@ function saveTx(){
   var au=F.t==='D'&&isCard(F.src)?refOf(F.src,F.d):F.d.slice(0,7),ref=F.mo||au;
   var base={d:F.d,t:F.t,desc:desc,cat:F.cat,src:F.t==='D'?F.src:'',by:ME.id};if(F.h)base.h=F.h;
   if(F.id){var o=DB.tx[F.id],t=Object.assign({},o,base,{v:v,by:o.by||ME.id});if(ref!==F.d.slice(0,7))t.m=ref;else delete t.m;put('tx',F.id,t)}
-  else{var n=F.n||1,each=r2(v/n),rest=r2(v-each*(n-1)),g=uid(),rows=[];
+  else{var n=F.n||1,each=v,rest=v,g=uid(),rows=[];
     for(var k=0;k<n;k++){var mm=addM(ref,k),dd=k?dayIn(addM(F.d.slice(0,7),k),+F.d.slice(8)):F.d,t2=Object.assign({},base,{id:uid()+k,d:dd,desc:desc+(n>1?' '+(k+1)+'/'+n:''),v:k===n-1?rest:each});
       if(mm!==dd.slice(0,7))t2.m=mm;if(n>1)t2.inst={g:g,n:k+1,N:n};rows.push({coll:'tx',id:t2.id,data:t2})}
     putMany(rows).catch(function(e){toast('Não salvou: '+e.message)})}
-  var msg=F.id?'Lançamento atualizado':F.n>1?'✓ '+F.n+'x de '+money(r2(v/F.n))+' a partir de '+MES[+ref.slice(5,7)-1]:'✓ '+money(v)+(F.t==='D'&&isCard(F.src)?' na fatura de '+MES[+ref.slice(5,7)-1]:' salvo');
+  var msg=F.id?'Lançamento atualizado':F.n>1?'✓ '+F.n+'x de '+money(v)+' (total '+money(r2(v*F.n))+') a partir de '+MES[+ref.slice(5,7)-1]:'✓ '+money(v)+(F.t==='D'&&isCard(F.src)?' na fatura de '+MES[+ref.slice(5,7)-1]:' salvo');
   cur=ref;closeSheet();toast(msg);
 }
 function txDetail(t){
@@ -891,6 +894,7 @@ document.addEventListener('click',function(e){
   if(tb){if(document.getElementById('sheet').classList.contains('on'))closeSheet();tab=tb;render();document.getElementById('view').scrollTop=0;return}
   var em=function(id2){return(document.getElementById(id2)||{}).value||''};
   switch(a){
+    case 'retry':boot();break;
     case 'signin':sb.auth.signInWithPassword({email:em('a-email').trim(),password:em('a-pass')}).then(function(r){if(r.error)authScreen('in',authErr(r.error));else{ME=r.data.user;afterLogin()}});break;
     case 'signup':var nm=em('a-name').trim();if(!nm){authScreen('up','Digite seu nome.');break}
       sb.auth.signUp({email:em('a-email').trim(),password:em('a-pass'),options:{data:{name:nm},emailRedirectTo:location.origin+location.pathname}}).then(function(r){if(r.error){authScreen('up',authErr(r.error));return}if(r.data.session){ME=r.data.user;afterLogin()}else authScreen('in','Conta criada! Abra o e-mail que enviamos, toque no link de confirmação e depois entre aqui.')});break;
